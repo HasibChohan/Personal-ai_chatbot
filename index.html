@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Mentor Chat</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 30px auto; padding: 0 15px; background: #f9fafb; }
+    #chatBox { border: 1px solid #ddd; background: #fff; border-radius: 8px; padding: 15px; height: 340px; overflow-y: auto; margin: 12px 0; }
+    .msg { margin-bottom: 12px; }
+    .user { text-align: right; }
+    .model { text-align: left; }
+    .bubble { display: inline-block; padding: 10px 14px; border-radius: 10px; max-width: 80%; }
+    .user .bubble { background: #2563eb; color: #fff; }
+    .model .bubble { background: #e5e7eb; color: #111; }
+    .followup { font-size: 12px; margin-top: 6px; opacity: 0.8; }
+    input { padding: 10px; border: 1px solid #ccc; border-radius: 6px; }
+    button { padding: 10px 14px; border: none; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; }
+    .row { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+
+  <h2>AI Mentor Chat</h2>
+
+  <div class="row">
+    <input id="apiKey" type="password" placeholder="Paste your Gemini API Key here..." style="flex: 1;" />
+    <button onclick="clearChat()" style="background: #dc2626;">Clear</button>
+  </div>
+
+  <div id="chatBox"></div>
+
+  <div class="row">
+    <input id="userInput" type="text" placeholder="Type your message (e.g., Hi, my name is Haseeb)..." style="flex: 1;" />
+    <button id="sendBtn" onclick="sendMessage()">Send</button>
+  </div>
+
+  <script>
+    let chatHistory = [];
+
+    function showMessages() {
+      const box = document.getElementById("chatBox");
+      box.innerHTML = "";
+
+      chatHistory.forEach((msg) => {
+        const div = document.createElement("div");
+        div.className = "msg " + msg.role;
+
+        let html = `<div class="bubble">${msg.text}`;
+        if (msg.followUp) {
+          html += `<div class="followup"><b>Next:</b> ${msg.followUp}</div>`;
+        }
+        html += `</div>`;
+
+        div.innerHTML = html;
+        box.appendChild(div);
+      });
+
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendMessage() {
+      const apiKey = document.getElementById("apiKey").value.trim();
+      const inputEl = document.getElementById("userInput");
+      const sendBtn = document.getElementById("sendBtn");
+      const text = inputEl.value.trim();
+
+      if (!apiKey) return alert("Please paste your Gemini API Key first!");
+      if (!text) return;
+
+      chatHistory.push({ role: "user", text: text });
+      inputEl.value = "";
+      showMessages();
+
+      sendBtn.disabled = true;
+      sendBtn.innerText = "Thinking...";
+
+      const contentsForGemini = chatHistory.map((m) => ({
+        role: m.role,
+        parts: [{ text: m.text }],
+      }));
+
+      const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            system_instruction: {
+              parts: [{
+                text: `You are a helpful AI Tech Mentor.
+Always reply in valid JSON with exactly these two keys:
+{ "answer": "your short clear answer", "followUpQuestion": "one short follow-up question" }`
+              }]
+            },
+            contents: contentsForGemini,
+            generationConfig: {
+              temperature: 0.4,
+              responseMimeType: "application/json"
+            }
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || "API Error");
+
+        const rawText = data.candidates[0].content.parts[0].text;
+        const parsed = JSON.parse(rawText);
+
+        chatHistory.push({
+          role: "model",
+          text: parsed.answer,
+          followUp: parsed.followUpQuestion,
+        });
+      } catch (err) {
+        chatHistory.push({ role: "model", text: "Error: " + err.message });
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.innerText = "Send";
+        showMessages();
+      }
+    }
+
+    function clearChat() {
+      chatHistory = [];
+      showMessages();
+    }
+  </script>
+
+</body>
+</html>
